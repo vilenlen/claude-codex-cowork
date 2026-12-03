@@ -10,6 +10,7 @@ description: Team Lead 模式：当前助手作为 Lead 拆解任务、做关键
 ## 分工
 - **Lead（Claude 或 Codex）**：澄清需求、给最少必要上下文、拆分、关键决策、验收。
 - **Worker（Codex 或 Claude）**：调查、实现、测试、排障、已获授权的发布。
+- **默认禁止 worker 嵌套派工**：worker 进程运行在 `COWORK_WORKER=1` 下，默认不能再起子 worker（`session-start.sh` 保持静默，`dispatch.sh` 直接拒绝并返回退出码 2）。仅当用户或 Lead 明确授权嵌套派工时，才通过 `COWORK_ALLOW_NESTED=1` 放行；子 worker 启动时仍会清除 `COWORK_ALLOW_NESTED` 并设置 `COWORK_WORKER=1`，不会自动向下传递。
 - 每次委派写明：**目标、工作目录、修改边界、必要材料、验收条件**。只给完成该任务所需的上下文；复杂任务拆成单一目标的原子步骤。
 - 结果不符时向原 worker 窗口发送反馈继续处理，不自己默默重写。
 

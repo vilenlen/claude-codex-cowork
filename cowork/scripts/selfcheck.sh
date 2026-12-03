@@ -4,7 +4,7 @@ set -euo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 expect_dispatch_error() {
   local status=0
-  bash "$S/dispatch.sh" selfcheck "$S" -m selfcheck "$@" >/dev/null 2>&1 || status=$?
+  COWORK_WORKER= COWORK_ALLOW_NESTED= bash "$S/dispatch.sh" selfcheck "$S" -m selfcheck "$@" >/dev/null 2>&1 || status=$?
   [[ $status -eq 2 ]] || { echo "FAIL: dispatch accepted invalid arguments or failed outside validation: $* (exit $status)" >&2; exit 1; }
 }
 expect_dispatch_error --resume invalid-uuid

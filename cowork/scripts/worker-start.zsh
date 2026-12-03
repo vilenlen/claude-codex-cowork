@@ -1,5 +1,6 @@
 #!/usr/bin/env zsh
 # Load the same environment and aliases as the user's terminal before parsing the worker command.
+unset COWORK_ALLOW_NESTED
 export COWORK_WORKER=1
 if [[ -f ${ZDOTDIR:-$HOME}/.zshrc ]]; then
   source "${ZDOTDIR:-$HOME}/.zshrc" || exit $?

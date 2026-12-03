@@ -37,6 +37,10 @@ else
   [[ -z $search ]] || { echo "--search is Codex-only; Claude and agy use their configured web tools" >&2; exit 2; }
   [[ $effort != minimal ]] || { echo "$worker does not support minimal effort" >&2; exit 2; }
 fi
+if [[ ${COWORK_WORKER:-} == 1 && ${COWORK_ALLOW_NESTED:-} != 1 ]]; then
+  echo "refusing to dispatch from inside a cowork worker (COWORK_WORKER=1); set COWORK_ALLOW_NESTED=1 only when explicitly authorized" >&2
+  exit 2
+fi
 command -v zsh >/dev/null || { echo "zsh not found" >&2; exit 1; }
 # A fresh launch record avoids stale results when a terminal reuses a pane/tty ID.
 base=${TMPDIR:-/tmp}/cowork

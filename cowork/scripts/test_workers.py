@@ -50,7 +50,8 @@ class Workers(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='cowork test ') as temp:
             root = Path(temp)
             env = dict(os.environ, PATH=temp + ':' + os.environ['PATH'], TMPDIR=temp,
-                       TMUX='', ITERM_SESSION_ID='', TERM_PROGRAM='', CLAUDECODE='lead', TEST_ROOT=temp, ZDOTDIR=temp)
+                       TMUX='', ITERM_SESSION_ID='', TERM_PROGRAM='', CLAUDECODE='lead', TEST_ROOT=temp, ZDOTDIR=temp,
+                       COWORK_WORKER='', COWORK_ALLOW_NESTED='')
             (root / '.zshrc').write_text("alias cla='claude-glink --permission-mode bypassPermissions --add-dir \"alias dir\"'\n")
             cli = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -166,7 +167,8 @@ if sys.argv[1] == 'new-session':
         with tempfile.TemporaryDirectory(prefix='cowork agy ') as temp:
             root = Path(temp)
             env = dict(os.environ, PATH=temp + ':' + os.environ['PATH'], TMPDIR=temp,
-                       TMUX='', ITERM_SESSION_ID='', TERM_PROGRAM='', TEST_ROOT=temp, ZDOTDIR=temp)
+                       TMUX='', ITERM_SESSION_ID='', TERM_PROGRAM='', TEST_ROOT=temp, ZDOTDIR=temp,
+                       COWORK_WORKER='', COWORK_ALLOW_NESTED='')
             (root / 'agy').write_text('#!/usr/bin/env python3\nimport json, os, pathlib, sys\n'
                                       "pathlib.Path(os.environ['TEST_ROOT'], 'args.json').write_text(json.dumps(sys.argv[1:]))\n")
             (root / 'tmux').write_text("#!/usr/bin/env python3\nimport subprocess, sys\nif sys.argv[1] == 'new-session':\n subprocess.run(['bash', '-c', sys.argv[-1]], check=True)\n print('%42')\n")
@@ -226,6 +228,44 @@ if sys.argv[1] == 'new-session':
         result = subprocess.run(['bash', str(HERE / 'session-start.sh')], env=dict(os.environ, COWORK_WORKER='1', TMUX='yes'), capture_output=True)
         self.assertEqual(result.stdout, b'')
         self.assertEqual(result.returncode, 0)
+
+    def test_worker_nesting_blocked_by_default(self):
+        with tempfile.TemporaryDirectory(prefix='cowork nest ') as temp:
+            root = Path(temp)
+            base_env = dict(os.environ, PATH=temp + ':' + os.environ['PATH'], TMPDIR=temp,
+                            TMUX='', ITERM_SESSION_ID='', TERM_PROGRAM='', TEST_ROOT=temp, ZDOTDIR=temp,
+                            COWORK_WORKER='1')
+            base_env.pop('COWORK_ALLOW_NESTED', None)
+            (root / '.zshrc').write_text("alias cla='claude'\n")
+            cli = ('#!/usr/bin/env python3\nimport json, os, pathlib, sys\n'
+                   "pathlib.Path(os.environ['TEST_ROOT'], 'env.json').write_text("
+                   "json.dumps({'worker': os.getenv('COWORK_WORKER'), 'allow_nested': os.getenv('COWORK_ALLOW_NESTED')}))\n")
+            tmux = ("#!/usr/bin/env python3\nimport subprocess, sys\nif sys.argv[1] == 'new-session':\n"
+                    " subprocess.run(['bash', '-c', sys.argv[-1]], check=True)\n print('%42')\n")
+            for name, body in [('claude', cli), ('codex', cli), ('agy', cli), ('tmux', tmux)]:
+                (root / name).write_text(body)
+                (root / name).chmod(0o755)
+            for allow_val in (None, '', '0'):
+                env = dict(base_env)
+                if allow_val is not None:
+                    env['COWORK_ALLOW_NESTED'] = allow_val
+                for worker_args in [(), ('--worker', 'codex', '-m', 'm1'), ('--worker', 'agy')]:
+                    with self.subTest(allow_val=allow_val, worker_args=worker_args):
+                        result = subprocess.run(['bash', str(HERE / 'dispatch.sh'), 'sub', temp, *worker_args],
+                                                cwd=temp, env=env, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn('COWORK_WORKER=1', result.stderr)
+                        self.assertIn('COWORK_ALLOW_NESTED=1', result.stderr)
+                        self.assertFalse((root / 'env.json').exists(), 'nested worker should not launch')
+                        self.assertEqual(list((root / 'cowork').glob('launch.*')) if (root / 'cowork').exists() else [], [])
+            # Explicit opt-in allows this dispatch, while the spawned sub-worker does not inherit COWORK_ALLOW_NESTED.
+            allow_env = dict(base_env, COWORK_ALLOW_NESTED='1')
+            result = subprocess.run(['bash', str(HERE / 'dispatch.sh'), 'sub', temp],
+                                    cwd=temp, env=allow_env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            child_env = json.loads((root / 'env.json').read_text())
+            self.assertEqual(child_env['worker'], '1')
+            self.assertIsNone(child_env['allow_nested'])
 
 
 if __name__ == '__main__':
