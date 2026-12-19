@@ -4,7 +4,7 @@
 Usage: wait.py <pane-id> [timeout-seconds=3600]
 Status: completed | aborted | needs_input | stalled | exited | timeout.
 Details go to the file named by last=, never stdout: the final answer, the pending question (JSON) or the screen tail.
-Signal: Codex rollout logs or Claude/agy hook events; the pane is only peeked at (by this script, not the caller) once the log goes quiet.
+Signal: OpenCode sessions, Codex rollout logs or Claude/agy hook events; the pane is only peeked at (by this script, not the caller) once the log goes quiet.
 """
 import json, os, re, subprocess, sys, tempfile, time
 import importlib.util
@@ -92,13 +92,19 @@ def main():
     base = os.path.join(tempfile.gettempdir(), "cowork")
     with open(os.path.join(base, pane + ".sent"), encoding="utf-8") as f:
         sent, needle = (f.read().split("\n", 1) + [""])[:2]
-    since = datetime.fromisoformat(sent.replace("Z", "+00:00")).timestamp() - 1
+    sent_at = datetime.fromisoformat(sent.replace("Z", "+00:00")).timestamp()
     cache, last, seen_file = (os.path.join(base, pane + ext) for ext in (".rollout", ".last.md", ".seen"))
     worker_file = os.path.join(base, pane + ".worker")
     worker, launch = open(worker_file).read().splitlines() if os.path.exists(worker_file) else ("codex", "")
-    spec = importlib.util.spec_from_file_location("claude_events", os.path.join(HERE, "claude-events.py"))
-    claude = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(claude)
+    module = "opencode_session" if worker == "opencode" else "claude-events"
+    spec = importlib.util.spec_from_file_location(module, os.path.join(HERE, module + ".py"))
+    events = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(events)
+    if worker == "opencode":
+        with open(os.path.join(launch, "session")) as f:
+            session = f.read().strip()
+        sent_ms = round(sent_at * 1000)
+        newest = None
     rollout = open(cache).read().strip() if os.path.exists(cache) else None
     if worker in ("claude", "agy"):
         rollout = os.path.join(launch, "events.jsonl")
@@ -114,14 +120,35 @@ def main():
     while time.time() - t0 < timeout:
         # Size check keeps polling cheap; the liveness call is rarer because it spawns osascript/tmux.
         if worker == "codex" and not rollout and needle.strip():
-            rollout = find_rollout(since, needle.strip())
+            rollout = find_rollout(sent_at - 1, needle.strip())
             if rollout:
                 with open(cache, "w") as f:
                     f.write(rollout)
-        if rollout and os.path.exists(rollout) and os.path.getsize(rollout) != size:
+        if worker == "opencode":
+            try:
+                messages = events.api("message.list", session, None, "order=desc", "limit=6")
+                state = events.result(messages, sent_ms)
+                if state:
+                    done(*state)
+                if messages and messages[0]["id"] != newest:
+                    newest, quiet_since = messages[0]["id"], time.time()
+                if time.time() - quiet_since > 12:
+                    pending = events.api("permission.list", session)
+                    if pending:
+                        done("needs_input", json.dumps({"kind": "opencode_permission", "call_id": pending[0]["id"],
+                                                       "action": pending[0]["action"]}))
+                    if not messages or messages[0]["time"]["created"] < sent_ms:
+                        if time.time() - quiet_since > STALL:
+                            done("stalled", "OpenCode did not receive the prompt")
+                    else:
+                        quiet_since = time.time()
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
+                if time.time() - quiet_since > STALL:
+                    done("stalled", str(exc))
+        elif rollout and os.path.exists(rollout) and os.path.getsize(rollout) != size:
             size, quiet_since = os.path.getsize(rollout), time.time()
             with open(rollout) as f:
-                state = (claude.scan_events if worker in ("claude", "agy") else scan)(f, sent, seen)
+                state = (events.scan_events if worker in ("claude", "agy") else scan)(f, sent, seen)
             if state and state[0] == "needs_input":
                 with open(seen_file, "a") as f:
                     f.write(json.loads(state[1])["call_id"] + "\n")

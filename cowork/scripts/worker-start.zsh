@@ -8,8 +8,8 @@ fi
 export COWORK_WORKER=1
 case $1 in
   cla|claude|claude-glink) unset CLAUDECODE ;;
-  codex|agy) ;;
-  *) print -u2 'expected cla, codex, claude, claude-glink or agy'; exit 2 ;;
+  codex|agy|opencode) ;;
+  *) print -u2 'expected cla, codex, claude, claude-glink, agy or opencode'; exit 2 ;;
 esac
 cowork_worker=$1
 shift

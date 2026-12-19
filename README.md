@@ -1,12 +1,12 @@
 # claude-codex-cowork
 
-让 **Claude Code 或 Codex 当 Team Lead，本机 Codex CLI 或 Claude Code 当 worker**。Lead 拆解任务、选择模型、协调进度和验收；worker 在旁边的终端窗口里完成调查、编码、测试与排障。
+让 **Claude Code 或 Codex 当 Team Lead，本机 OpenCode、Codex CLI 或 Claude Code 当 worker**。Lead 拆解任务、选择模型、协调进度和验收；worker 在旁边的终端窗口里完成调查、编码、测试与排障。
 
 Skill 名称是 **`cowork`**，在 Claude Code 中用 `/cowork` 调用。
 
 ## 能做什么
 
-- **分屏协作**：支持 tmux、iTerm2 分屏和 Terminal.app 并排窗口，可同时安排多个 Codex / Claude worker 处理独立任务。
+- **分屏协作**：支持 tmux、iTerm2、Orca 分屏和 Terminal.app 并排窗口，可同时安排多个 OpenCode / Codex / Claude worker 处理独立任务。
 - **节省 Claude 上下文**：后台等待 worker，只回传终态和必要结论，避免持续读入过程输出。
 - **持续跟进**：Claude 处理有依据的技术提问，验收不通过就反馈给原窗口继续；业务决策或授权问题交给你。
 - **回收与恢复**：超过 4 个 worker 窗口时检查闲置项，保存恢复信息后关闭暂时不用的窗口，需要时恢复原会话。运行中或等待回答的窗口保留。
@@ -56,14 +56,17 @@ bash ~/.claude/skills/cowork/scripts/selfcheck.sh
 /cowork 让 Claude 实现这项修改，用 sonnet，你负责验收。
 ```
 
-脚本接口保持默认 Codex，支持 `--worker claude`、显式入口 `--worker claude-glink` 和 Antigravity CLI `--worker agy`（始终带 `--dangerously-skip-permissions`）；例如：
+脚本默认使用 `cla`，支持 `--worker opencode`（OpenCode 2）、`--worker claude`、显式入口 `--worker claude-glink` 和 Antigravity CLI `--worker agy`（始终带 `--dangerously-skip-permissions`）；例如：
 
 ```bash
+bash cowork/scripts/dispatch.sh fix-login "$PWD" --worker opencode
 bash cowork/scripts/dispatch.sh fix-login "$PWD" -m sonnet --worker claude
 # 或直接使用 claude-glink，无需依赖 claude 别名
 bash cowork/scripts/dispatch.sh fix-login "$PWD" -m sonnet --worker claude-glink
 # capture.sh 确认输入框就绪后，再用 send.sh 发送任务文件
 ```
+
+OpenCode 2 默认使用已配置的模型，也可加 `-m provider/model`。记录启动返回的 `session=ses_…`，恢复时在原目录使用 `--worker opencode --resume ses_…`。
 
 worker 启动前会加载 `${ZDOTDIR:-$HOME}/.zshrc`，使 `claude` / `codex` 的别名与环境设置生效（包括别名中指定的权限参数）。Claude worker 沿用现有权限设置；通过会话级 hooks 返回完成、提问与错误状态，不修改全局设置。模型可显式指定 `sonnet`、`opus` 或账号可用的模型 ID。`--resume UUID` 支持两种 worker，`--search` 仅支持 Codex。Codex 作为 Lead 时，将 `cowork` 目录复制到 `~/.codex/skills/`，用 `$cowork` 调用。
 

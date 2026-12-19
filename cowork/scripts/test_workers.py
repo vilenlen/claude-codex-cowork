@@ -163,6 +163,30 @@ if sys.argv[1] == 'new-session':
                         self.assertFalse((root / 'SHOULD_NOT_EXIST').exists())
 
 
+    def test_opencode(self):
+        spec = importlib.util.spec_from_file_location('opencode_session', HERE / 'opencode_session.py')
+        oc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(oc)
+        idle = {'type': 'idle', 'outcome': 'succeeded', 'time': {'created': 105}}
+        reply = {'type': 'assistant', 'content': [{'type': 'reasoning'}, {'type': 'text', 'text': 'ok'}]}
+        self.assertIsNone(oc.result([idle, reply], 106))
+        self.assertIsNone(oc.result([reply, idle], 104))
+        self.assertEqual(oc.result([idle, reply], 104), ('completed', 'ok'))
+        self.assertEqual(oc.result([idle, {'type': 'user'}, reply], 104), ('completed', ''))
+        failed = dict(idle, outcome='failed', error={'message': 'unavailable'})
+        self.assertEqual(oc.result([failed, reply], 104), ('aborted', 'unavailable'))
+        calls = []
+        def api(operation, session='', body=None, cwd=None):
+            calls.append((operation, session, body))
+            return {'id': 'ses_test', 'location': {'directory': str(HERE.resolve())}}
+        oc.api = api
+        self.assertEqual(oc.prepare(HERE, '', 'google/model#high'), 'ses_test')
+        self.assertEqual(calls[0][2]['model'], {'providerID': 'google', 'id': 'model', 'variant': 'high'})
+        self.assertEqual(oc.prepare(HERE, 'ses_test', ''), 'ses_test')
+        with self.assertRaises(SystemExit):
+            oc.prepare(HERE.parent, 'ses_test', 'google/model')
+        self.assertEqual([c[0] for c in calls], ['create', 'get', 'get'])
+
     def test_agy(self):
         with tempfile.TemporaryDirectory(prefix='cowork agy ') as temp:
             root = Path(temp)

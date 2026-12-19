@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Start an interactive worker split/window (auto-detected: tmux, else Orca, else iTerm2, else Terminal.app, else a detached tmux session); send the task separately after checking readiness.
-# Usage: dispatch.sh <task-name> <project-dir> [-m <model>] [--effort <low|medium|high|xhigh>] [--worker cla|codex|claude|claude-glink|agy] [--search] [--resume <session-UUID>]
+# Usage: dispatch.sh <task-name> <project-dir> [-m <model>] [--effort <low|medium|high|xhigh>] [--worker cla|codex|claude|claude-glink|agy|opencode] [--search] [--resume <session-ID>]
 set -euo pipefail
-[[ $# -ge 2 ]] || { echo "usage: $0 <task-name> <project-dir> [-m <model>] [--worker cla|codex|claude|claude-glink|agy] [--search] [--resume <session-UUID>]" >&2; exit 2; }
+[[ $# -ge 2 ]] || { echo "usage: $0 <task-name> <project-dir> [-m <model>] [--worker cla|codex|claude|claude-glink|agy|opencode] [--search] [--resume <session-ID>]" >&2; exit 2; }
 name=$1 dir=$2; shift 2
 [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad task name: $name" >&2; exit 2; }
 [[ -d $dir ]] || { echo "missing project dir" >&2; exit 2; }
@@ -14,24 +14,29 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && -n $2 && $2 != -* ]] || { echo "-m requires a model" >&2; exit 2; }
       model=$2; shift 2 ;;
     --worker)
-      [[ $# -ge 2 && $2 =~ ^(cla|codex|claude|claude-glink|agy)$ ]] || { echo "--worker requires cla|codex|claude|claude-glink|agy" >&2; exit 2; }
+      [[ $# -ge 2 && $2 =~ ^(cla|codex|claude|claude-glink|agy|opencode)$ ]] || { echo "--worker requires cla|codex|claude|claude-glink|agy|opencode" >&2; exit 2; }
       worker=$2; shift 2 ;;
     --search) search=1; shift ;;
     --effort)
       [[ $# -ge 2 && $2 =~ ^(minimal|low|medium|high|xhigh)$ ]] || { echo "--effort requires minimal|low|medium|high|xhigh" >&2; exit 2; }
       effort=$2; shift 2 ;;
     --resume)
-      [[ $# -ge 2 ]] || { echo "--resume requires a session UUID" >&2; exit 2; }
-      [[ $2 =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || { echo "bad session UUID: $2" >&2; exit 2; }
+      [[ $# -ge 2 && -n $2 ]] || { echo "--resume requires a session ID" >&2; exit 2; }
       resume=$2; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 entry=$worker
-[[ $worker == codex || $worker == agy ]] || worker=claude
+if [[ $worker == opencode ]]; then
+  [[ -z $resume || $resume =~ ^ses_[a-zA-Z0-9_-]+$ ]] || { echo "bad OpenCode session ID" >&2; exit 2; }
+  [[ -z $search && -z $effort ]] || { echo "OpenCode supports -m provider/model[#variant] only" >&2; exit 2; }
+elif [[ -n $resume ]]; then
+  [[ $resume =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || { echo "bad session UUID: $resume" >&2; exit 2; }
+fi
+[[ $worker == codex || $worker == agy || $worker == opencode ]] || worker=claude
 if [[ $worker == codex ]]; then
   [[ -n $model ]] || { echo "explicit -m <model> is required for codex" >&2; exit 2; }
-else
+elif [[ $worker != opencode ]]; then
   # agy without -m keeps the model saved by its /model.
   [[ $worker == agy ]] || model=${model:-opus}
   [[ -z $search ]] || { echo "--search is Codex-only; Claude and agy use their configured web tools" >&2; exit 2; }
@@ -53,6 +58,11 @@ if [[ $worker == codex ]]; then
   [[ -z $search ]] || cmd+=' --search'
   [[ -z $effort ]] || cmd+=" -c model_reasoning_effort=$effort"
   [[ -z $resume ]] || cmd+=" $resume"
+elif [[ $worker == opencode ]]; then
+  session_id=$(python3 -I "$here/opencode_session.py" "$dir" "$resume" "$model")
+  printf '%s\n' "$session_id" > "$launch/session"
+  printf -v cmd 'opencode --session %q' "$session_id"
+  printf 'session=%s\n' "$session_id"
 elif [[ $worker == agy ]]; then
   # agy loads .agents/hooks.json from every workspace dir, so --add-dir wires the turn events without touching user config.
   mkdir "$launch/.agents"
