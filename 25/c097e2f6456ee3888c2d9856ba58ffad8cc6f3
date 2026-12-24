@@ -1,0 +1,43 @@
+cowork/scripts/send.sh
+  s_17ea5c8ed63beb::t_55b31c7d665a9a 16,25-26,35
+cowork/scripts/dispatch.sh
+  s_17ea5c8ed63beb::t_55b31c7d665a9a 3,5,17,24,30-31,33-36,39,61-65
+  s_17ea5c8ed63beb::t_9d7219bf964a06 32
+cowork/scripts/test_workers.py
+  s_17ea5c8ed63beb::t_5cb54dce30b6da 166-189
+cowork/SKILL.md
+  s_17ea5c8ed63beb::t_5cb54dce30b6da 3,12,18,21-26,44
+cowork/scripts/wait.py
+  s_17ea5c8ed63beb::t_9d7219bf964a06 95,106-107,123,133-135,140-144
+  s_17ea5c8ed63beb::t_55b31c7d665a9a 7,99-105,127-132,136-139,145-148,151
+README.md
+  s_17ea5c8ed63beb::t_5cb54dce30b6da 3,9,62
+  s_17ea5c8ed63beb::t_9d7219bf964a06 59,69
+  s_17ea5c8ed63beb::t_2867ab35a21db0 70
+cowork/scripts/worker-start.zsh
+  s_17ea5c8ed63beb::t_55b31c7d665a9a 11-12
+cowork/scripts/opencode_session.py
+  s_17ea5c8ed63beb::t_080a0ff0c34b97 1-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "25c097e2f6456ee3888c2d9856ba58ffad8cc6f3",
+  "prompts": {},
+  "sessions": {
+    "s_17ea5c8ed63beb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8891c325-71ee-4059-bb3b-230b17ddd46b",
+        "model": "group/auto-gpt-6-3-astra"
+      },
+      "human_author": "vilenlen <yanlinw510@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_080a0ff0c34b97": 3,
+    "t_55b31c7d665a9a": 3,
+    "t_5cb54dce30b6da": 3,
+    "t_9d7219bf964a06": 3
+  }
+}
