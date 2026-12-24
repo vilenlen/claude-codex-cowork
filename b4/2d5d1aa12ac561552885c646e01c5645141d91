@@ -1,0 +1,69 @@
+cowork/references/agy.md
+  s_88bff45f5b103d::t_0d928340c6fe5f 8,13-14
+cowork/scripts/claude-events.py
+  s_88bff45f5b103d::t_cab31c39fa9ab9 15,43-45,78,103,111
+cowork/scripts/test_workers.py
+  s_88bff45f5b103d::t_0ed2f12b57383d 68,123,133-142,177-200,254-267,270,272-276,280-289,333-428
+  s_aa0de0dd5206c5::t_b2ae7acdb39f1f 429
+cowork/scripts/terminal.sh
+  s_88bff45f5b103d::t_fa3395fb224732 107-108,111-114
+cowork/SKILL.md
+  s_88bff45f5b103d::t_adf777488fc36c 3,12,18-25,29,40,44
+cowork/scripts/opencode_session.py
+  s_88bff45f5b103d::t_54da5d34c1b747 1-58
+cowork/scripts/dispatch.sh
+  s_88bff45f5b103d::t_f978ced3990da7 3,5,17,24,30-36,39-41,61-65,77-79,130
+cowork/scripts/wait.py
+  s_88bff45f5b103d::t_ba3714961383de 7,24-32,104,108-116,132,136-157,160,172,174
+README.md
+  s_88bff45f5b103d::t_ce580359836f05 3,9,90,93,100-102
+  s_88bff45f5b103d::t_f9f1a974569a46 16,20,31,33,50,55
+  s_88bff45f5b103d::t_19ce55b2ef7adb 18,23-30,32,34-49,51-52
+  s_aa0de0dd5206c5::t_4a93391abcd303 19,56
+cowork/scripts/worker-start.zsh
+  s_88bff45f5b103d::t_6c01f2bca3de3f 4-19,26-28,50-53
+cowork/scripts/send.sh
+  s_88bff45f5b103d::t_c45788ceb8eb89 16,25-27,36
+cowork/scripts/selfcheck.sh
+  s_88bff45f5b103d::t_5b5619ad2070b4 62-72,75,77,97,99,115,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b42d5d1aa12ac561552885c646e01c5645141d91",
+  "prompts": {},
+  "sessions": {
+    "s_88bff45f5b103d": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "6964790b-c7a6-4670-9405-6282174d60bf",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "vilenlen <yanlinw510@gmail.com>"
+    },
+    "s_aa0de0dd5206c5": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "4b39eb70-77fe-498e-8c7d-a254a595e89a",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "vilenlen <yanlinw510@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d928340c6fe5f": 1,
+    "t_0ed2f12b57383d": 1,
+    "t_19ce55b2ef7adb": 3,
+    "t_54da5d34c1b747": 1,
+    "t_5b5619ad2070b4": 3,
+    "t_6c01f2bca3de3f": 1,
+    "t_adf777488fc36c": 1,
+    "t_ba3714961383de": 1,
+    "t_c45788ceb8eb89": 1,
+    "t_cab31c39fa9ab9": 1,
+    "t_ce580359836f05": 1,
+    "t_f978ced3990da7": 1,
+    "t_f9f1a974569a46": 2,
+    "t_fa3395fb224732": 1
+  }
+}
