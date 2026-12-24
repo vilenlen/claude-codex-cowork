@@ -12,6 +12,7 @@ def settings(directory):
     command = shlex.join([sys.executable, '-I', str(Path(__file__).resolve()), 'record', directory])
     hooks = {}
     for event in ('SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd',
+                  'SubagentStart', 'SubagentStop',
                   'Notification', 'PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure'):
         entry = {'hooks': [{'type': 'command', 'command': command}]}
         if event in ('PreToolUse', 'PostToolUse', 'PostToolUseFailure'):
@@ -39,6 +40,9 @@ def agy_record(event):
         reason = event.get('terminationReason', '')
         if event.get('error') or reason in ('ERROR', 'USER_CANCELED'):
             record.update(hook_event_name='StopFailure', error=event.get('error') or reason)
+        elif event.get('fullyIdle') is False:
+            # Turn paused only to await background tasks/subagents; agy will wake up and fire Stop again when done.
+            record['hook_event_name'] = 'WaitingForTasks'
         else:
             # The Stop payload carries no reply text; the last planner response of the transcript is the final answer.
             reply = ''
@@ -71,7 +75,7 @@ def scan_events(lines, sent, seen=()):
         elif kind == 'SessionEnd':
             # Preserve a completed result even if the window has already closed.
             state = state or ('exited', event.get('reason', ''))
-        elif kind in ('UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure'):
+        elif kind in ('UserPromptSubmit', 'PostToolUse', 'PostToolUseFailure', 'WaitingForTasks'):
             state = None
         elif kind == 'PreToolUse':
             state = None
@@ -96,7 +100,7 @@ def main():
         print(json.dumps((settings if action == 'settings' else agy_hooks)(directory)))
         return
     event = json.load(sys.stdin)
-    if event.get('agent_id'):
+    if event.get('agent_id') and event.get('hook_event_name') not in ('SubagentStart', 'SubagentStop'):
         return  # Subagent tool activity must not clear the parent question/turn state.
     if 'hookEventName' in event:
         print('{}')  # agy requires a JSON object on stdout; an empty one changes nothing.
@@ -104,6 +108,7 @@ def main():
     event['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
     # Exclude tool results and other large fields; keep only routing and attention data.
     keep = ('timestamp', 'hook_event_name', 'session_id', 'transcript_path', 'cwd',
+            'agent_id', 'agent_type',
             'last_assistant_message', 'error', 'error_details', 'reason', 'notification_type', 'message', 'tool_name')
     record = {k: event[k] for k in keep if k in event}
     if event.get('tool_name') == 'AskUserQuestion' or event.get('hook_event_name') == 'PermissionRequest':

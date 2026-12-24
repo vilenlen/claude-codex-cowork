@@ -65,7 +65,7 @@ if sys.argv[1] == 'new-session':
  subprocess.run(['bash', '-c', sys.argv[-1]], check=True)
  print('%42')
 '''
-            for name, body in [('claude', cli), ('claude-glink', cli), ('cla', '#!/bin/sh\nexit 99\n'), ('codex', cli), ('tmux', tmux)]:
+            for name, body in [('claude', cli), ('claude-glink', cli), ('claude-glink-claa', cli), ('cla', '#!/bin/sh\nexit 99\n'), ('claa', '#!/bin/sh\nexit 99\n'), ('codex', cli), ('tmux', tmux)]:
                 (root / name).write_text(body)
                 (root / name).chmod(0o755)
             uuid = '12345678-1234-1234-1234-123456789abc'
@@ -120,6 +120,7 @@ if sys.argv[1] == 'new-session':
             # Native commands may be absent or broken: aliases defined by .zshrc must win.
             with (root / '.zshrc').open('a') as rc:
                 rc.write("alias claude='claude-glink --dangerously-skip-permissions'\n")
+                rc.write("alias claa='claude-glink-claa --dangerously-skip-permissions'\n")
             result = dispatch('--worker', 'claude')
             self.assertEqual(result.returncode, 0, result.stderr)
             args = json.loads((root / 'args.json').read_text())[0]
@@ -129,6 +130,16 @@ if sys.argv[1] == 'new-session':
             args = json.loads((root / 'args.json').read_text())[0]
             self.assertEqual(args[:2], ['--model', 'model with spaces'])
             self.assertEqual((base / '%42.worker').read_text().splitlines()[0], 'claude')
+            result = dispatch('--worker', 'claa', model=None)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = json.loads((root / 'args.json').read_text())[0]
+            self.assertEqual(args[:2], ['--dangerously-skip-permissions', '--settings'])
+            self.assertNotIn('--model', args)
+            self.assertEqual((base / '%42.worker').read_text().splitlines()[0], 'claude')
+            result = dispatch('--worker', 'claa', model='codex/gpt-6.2-astra')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = json.loads((root / 'args.json').read_text())[0]
+            self.assertEqual(args[:3], ['--dangerously-skip-permissions', '--model', 'codex/gpt-6.2-astra'])
 
             # Shell metacharacters must survive as literal argument text.
             literal = 'model "quotes" `backticks` $(touch SHOULD_NOT_EXIST); *'
@@ -162,6 +173,30 @@ if sys.argv[1] == 'new-session':
                         self.assertEqual(args, expected + ['-m', literal, '--search', '-c', 'model_reasoning_effort=high', uuid])
                         self.assertFalse((root / 'SHOULD_NOT_EXIST').exists())
 
+
+    def test_opencode(self):
+        spec = importlib.util.spec_from_file_location('opencode_session', HERE / 'opencode_session.py')
+        oc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(oc)
+        idle = {'type': 'idle', 'outcome': 'succeeded', 'time': {'created': 105}}
+        reply = {'type': 'assistant', 'content': [{'type': 'reasoning'}, {'type': 'text', 'text': 'ok'}]}
+        self.assertIsNone(oc.result([idle, reply], 106))
+        self.assertIsNone(oc.result([reply, idle], 104))
+        self.assertEqual(oc.result([idle, reply], 104), ('completed', 'ok'))
+        self.assertEqual(oc.result([idle, {'type': 'user'}, reply], 104), ('completed', ''))
+        failed = dict(idle, outcome='failed', error={'message': 'unavailable'})
+        self.assertEqual(oc.result([failed, reply], 104), ('aborted', 'unavailable'))
+        calls = []
+        def api(operation, session='', body=None, cwd=None):
+            calls.append((operation, session, body))
+            return {'id': 'ses_test', 'location': {'directory': str(HERE.resolve())}}
+        oc.api = api
+        self.assertEqual(oc.prepare(HERE, '', 'google/model#high'), 'ses_test')
+        self.assertEqual(calls[0][2]['model'], {'providerID': 'google', 'id': 'model', 'variant': 'high'})
+        self.assertEqual(oc.prepare(HERE, 'ses_test', ''), 'ses_test')
+        with self.assertRaises(SystemExit):
+            oc.prepare(HERE.parent, 'ses_test', 'google/model')
+        self.assertEqual([c[0] for c in calls], ['create', 'get', 'get'])
 
     def test_agy(self):
         with tempfile.TemporaryDirectory(prefix='cowork agy ') as temp:
@@ -216,13 +251,41 @@ if sys.argv[1] == 'new-session':
             hook(hookEventName='SessionStart')
             hook(hookEventName='PreInvocation', invocationNum=0)
             hook(hookEventName='PostToolUse', toolCall={'name': 'run_command'})
-            hook(hookEventName='Stop', terminationReason='NO_TOOL_CALL', error='')
+            # Intermediate Stop while background tasks are still running must NOT complete wait.py.
+            transcript.write_text(''.join(json.dumps(s) + '\n' for s in [
+                {'type': 'USER_INPUT', 'content': 'task'},
+                {'type': 'PLANNER_RESPONSE', 'content': 'waiting for background pytest'}]))
+            hook(hookEventName='Stop', terminationReason='NO_TOOL_CALL', error='', fullyIdle=False)
+            self.assertIsNone(events.scan_events((Path(args[2]) / 'events.jsonl').read_text().splitlines(), '2000-01-01T00:00:00.000Z'))
+            self.assertIn('status=timeout', wait())
+            # Once background tasks complete and agy fires Stop with fullyIdle=True, wait.py returns the real final answer.
+            transcript.write_text(''.join(json.dumps(s) + '\n' for s in [
+                {'type': 'USER_INPUT', 'content': 'task'},
+                {'type': 'PLANNER_RESPONSE', 'content': 'waiting for background pytest'},
+                {'type': 'PLANNER_RESPONSE', 'content': '完成\n`literal` $(text)'}]))
+            hook(hookEventName='PreInvocation', invocationNum=0)
+            hook(hookEventName='Stop', terminationReason='NO_TOOL_CALL', error='', fullyIdle=True)
             self.assertIn('status=completed', wait())
             self.assertEqual((base / '%42.last.md').read_text(), '完成\n`literal` $(text)')
+            # Backward compatibility: Stop without fullyIdle key still completes.
             hook(hookEventName='PreInvocation', invocationNum=0)
-            hook(hookEventName='Stop', terminationReason='USER_CANCELED', error='')
+            hook(hookEventName='Stop', terminationReason='NO_TOOL_CALL', error='')
+            self.assertIn('status=completed', wait())
+            # Error / cancellation still aborts immediately even when fullyIdle=False.
+            hook(hookEventName='PreInvocation', invocationNum=0)
+            hook(hookEventName='Stop', terminationReason='USER_CANCELED', error='', fullyIdle=False)
             self.assertIn('status=aborted', wait())
             self.assertEqual((base / '%42.last.md').read_text(), 'USER_CANCELED')
+
+    def test_agy_is_busy_screen(self):
+        wspec = importlib.util.spec_from_file_location('wait_mod', HERE / 'wait.py')
+        wait_mod = importlib.util.module_from_spec(wspec)
+        wspec.loader.exec_module(wait_mod)
+        self.assertTrue(wait_mod.agy_is_busy('... esc to cancel ...'))
+        self.assertTrue(wait_mod.agy_is_busy('? for shortcuts   auto · Gemini 4 Neon · xhigh · 2 task(s) · /tasks'))
+        self.assertTrue(wait_mod.agy_is_busy('  ● [15:53:26] ./.venv/bin/pytest tests/foo.py running\n'))
+        self.assertFalse(wait_mod.agy_is_busy('? for shortcuts                auto · Gemini 4 Neon · xhigh\n'))
+        self.assertFalse(wait_mod.agy_is_busy('? for shortcuts   auto · Gemini 4 Neon · xhigh · 0 task(s) · /tasks'))
 
     def test_worker_does_not_become_lead(self):
         result = subprocess.run(['bash', str(HERE / 'session-start.sh')], env=dict(os.environ, COWORK_WORKER='1', TMUX='yes'), capture_output=True)
@@ -266,6 +329,103 @@ if sys.argv[1] == 'new-session':
             child_env = json.loads((root / 'env.json').read_text())
             self.assertEqual(child_env['worker'], '1')
             self.assertIsNone(child_env['allow_nested'])
+
+    def test_worker_isolates_outer_session_env(self):
+        with tempfile.TemporaryDirectory(prefix='cowork env ') as temp:
+            root = Path(temp)
+            (root / '.zshrc').write_text(
+                "alias cla='claude'\n"
+                "alias claa='COWORK_TEST_PROXY=1 claude-glink-claa'\n"
+            )
+            cli = ('#!/usr/bin/env python3\nimport json, os, pathlib\n'
+                   'keys = ("COWORK_PARENT_SESSION_REF", "COWORK_TEST_PROXY", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", '
+                   '"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", '
+                   '"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", '
+                   '"ANTIGRAVITY_APP_DATA_DIR", "ANTIGRAVITY_EXECUTABLE_DATA_DIR")\n'
+                   "pathlib.Path(os.environ['TEST_ROOT'], 'session-env.json').write_text("
+                   "json.dumps({k: os.getenv(k) for k in keys}))\n")
+            for name in ('claude', 'claude-glink-claa', 'codex', 'agy', 'opencode'):
+                (root / name).write_text(cli)
+                (root / name).chmod(0o755)
+            lead_id = '5142dc1a-6b52-4e0c-b523-21c8283c9d3e'
+            env = dict(
+                os.environ,
+                PATH=temp + ':' + os.environ['PATH'],
+                TEST_ROOT=temp,
+                ZDOTDIR=temp,
+                ANTIGRAVITY_CONVERSATION_ID=lead_id,
+                ANTIGRAVITY_ROOT_CONVERSATION_ID=lead_id,
+                ANTIGRAVITY_APP_DATA_DIR='/tmp/agy',
+            )
+            env.pop('COWORK_PARENT_SESSION_REF', None)
+            env.pop('CODEX_THREAD_ID', None)
+            env.pop('CLAUDE_CODE_SESSION_ID', None)
+            for target in ('cla', 'claa', 'codex', 'agy', 'opencode'):
+                with self.subTest(target=target):
+                    result = subprocess.run(
+                        ['zsh', str(HERE / 'worker-start.zsh'), target],
+                        env=env, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    got = json.loads((root / 'session-env.json').read_text())
+                    self.assertEqual(got['COWORK_PARENT_SESSION_REF'], f'agy:{lead_id}')
+                    if target == 'claa':
+                        self.assertEqual(got['COWORK_TEST_PROXY'], '1')
+                    for cleared in (
+                        'CODEX_THREAD_ID', 'CODEX_TOOL_CALL_ID',
+                        'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET',
+                        'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_ROOT_CONVERSATION_ID',
+                        'ANTIGRAVITY_APP_DATA_DIR', 'ANTIGRAVITY_EXECUTABLE_DATA_DIR',
+                    ):
+                        self.assertIsNone(got[cleared], f'{cleared} leaked into {target}')
+
+    def test_send_accepts_agy_bin_and_unified_workers(self):
+        with tempfile.TemporaryDirectory(prefix='cowork send ') as temp:
+            root = Path(temp)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            (scripts / 'send.sh').symlink_to(HERE / 'send.sh')
+            prompt = root / 'prompt.txt'
+            prompt.write_text('【CC指派】smoke\nbody\n', encoding='utf-8')
+            stub = '''#!/usr/bin/env bash
+set -euo pipefail
+case $1 in
+  info) printf '%s|%s\\n' "$STUB_WORKER" "$STUB_JOB" ;;
+  send) printf 'sent_to=%s\\n' "$2" ;;
+esac
+'''
+            for backend in ('iterm.sh', 'orca.sh', 'terminal.sh'):
+                p = scripts / backend
+                p.write_text(stub)
+                p.chmod(0o755)
+            base = root / 'cowork'
+            base.mkdir()
+            orca_pane = 'term_12345678-1234-1234-1234-123456789abc'
+            (base / f'{orca_pane}.worker').write_text('agy\n/tmp/launch\n')
+            cases = [
+                ('12345678-1234-1234-1234-123456789abc', 'agy', 'agy-bin', 0),
+                ('12345678-1234-1234-1234-123456789abc', 'agy', 'agy', 0),
+                ('12345678-1234-1234-1234-123456789abc', 'claude', 'claude-glink-claa', 0),
+                ('12345678-1234-1234-1234-123456789abc', 'opencode', 'opencode', 0),
+                ('12345678-1234-1234-1234-123456789abc', 'agy', 'zsh', 1),
+                ('12345678-1234-1234-1234-123456789abc', 'agy', 'node', 1),
+                (orca_pane, 'agy', 'agy-bin', 0),
+                (orca_pane, 'agy', 'antigravity', 0),
+                (orca_pane, 'opencode', 'opencode', 0),
+                (orca_pane, 'agy', 'zsh', 1),
+                ('ttys099', 'agy', 'agy-bin', 0),
+                ('ttys099', 'claude', 'claude-glink-claa', 0),
+                ('ttys099', 'opencode', 'opencode', 0),
+                ('ttys099', 'agy', 'zsh', 1),
+            ]
+            for pane, worker, job, code in cases:
+                with self.subTest(pane=pane, worker=worker, job=job):
+                    env = dict(os.environ, TMPDIR=temp, STUB_WORKER=worker, STUB_JOB=job)
+                    res = subprocess.run(['bash', str(scripts / 'send.sh'), pane, str(prompt)],
+                                         env=env, capture_output=True, text=True)
+                    self.assertEqual(res.returncode, code, res.stderr)
+                    if code == 0:
+                        self.assertIn(f'sent_to={pane}', res.stdout)
 
 
 if __name__ == '__main__':

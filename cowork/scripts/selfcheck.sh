@@ -59,10 +59,22 @@ assert scan(b + [ask("T4", "request_user_input", "c3"), ri("T5", "message", role
 assert scan(b + [ask("T4", "send_message_to_user_async", "c4"), ev("T5", "task_complete", "b", last_agent_message="done")], "T3") == ("completed", "done")
 PY
 
+wait_for_file() {
+  local path=$1
+  # A newly split pane's interactive shell can finish loading .zshrc seconds later.
+  for _ in $(seq 40); do
+    if [[ -e $path ]]; then return 0; fi
+    sleep 0.5
+  done
+  echo "FAIL: worker command never started ($path)" >&2
+  return 1
+}
+
 if [[ -n ${ITERM_SESSION_ID:-} && -z ${TMUX:-} ]]; then
   lead=${ITERM_SESSION_ID#*:}
+  rm -f "$D/r.bin"
   P=$("$S/iterm.sh" split "$lead" selfcheck "stty raw -echo; cat > $D/r.bin")
-  sleep 2
+  wait_for_file "$D/r.bin"
   "$S/iterm.sh" send "$P" "$D/p.txt" >/dev/null
   sleep 3
   compare "$D/r.bin"
@@ -82,8 +94,9 @@ if [[ -n ${ITERM_SESSION_ID:-} && -z ${TMUX:-} ]]; then
 fi
 
 if [[ -z ${TMUX:-} && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
+  rm -f "$D/r.bin"
   P=$("$S/terminal.sh" split selfcheck "stty raw -echo; cat > $D/r.bin")
-  sleep 2
+  wait_for_file "$D/r.bin"
   [[ $("$S/terminal.sh" info "$P") == selfcheck\|* ]] || { echo "FAIL tag" >&2; exit 1; }
   "$S/send.sh" "$P" "$D/p.txt" >/dev/null 2>&1 && { echo "FAIL: send accepted non-codex job" >&2; exit 1; }
   "$S/terminal.sh" send "$P" "$D/p.txt" >/dev/null
@@ -99,12 +112,11 @@ if [[ -z ${TMUX:-} && ${TERM_PROGRAM:-} == Apple_Terminal ]]; then
 fi
 
 if [[ -z ${TMUX:-} && ${TERM_PROGRAM:-} == Orca && -n ${ORCA_TERMINAL_HANDLE:-} ]]; then
+  rm -f "$D/r.bin"
   P=$("$S/orca.sh" split "$ORCA_TERMINAL_HANDLE" selfcheck "stty raw -echo; cat > $D/r.bin")
   mkdir -p "${TMPDIR:-/tmp}/cowork"
   printf 'codex\n\n' > "${TMPDIR:-/tmp}/cowork/$P.worker"
-  # The pane's shell finishes loading lazily, so the startup command can land seconds late.
-  for _ in $(seq 40); do if [[ -e $D/r.bin ]]; then break; fi; sleep 0.5; done
-  [[ -e $D/r.bin ]] || { echo "FAIL: worker command never started" >&2; exit 1; }
+  wait_for_file "$D/r.bin"
   [[ $("$S/orca.sh" info "$P") == codex\|* ]] || { echo "FAIL tag" >&2; exit 1; }
   "$S/orca.sh" send "$P" "$D/p.txt" >/dev/null
   sleep 3
